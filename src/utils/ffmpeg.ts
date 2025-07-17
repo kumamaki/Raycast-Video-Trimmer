@@ -1,6 +1,67 @@
 import { spawn } from "child_process";
+import { existsSync } from "fs";
 import { VideoMetadata, VideoProcessingProgress, SplitVideoOptions, TrimVideoOptions } from "../types";
 import { formatSecondsToTime } from "./time-utils";
+
+// Common FFmpeg installation paths
+const FFMPEG_PATHS = [
+  "/opt/homebrew/bin/ffmpeg",
+  "/usr/local/bin/ffmpeg",
+  "/usr/bin/ffmpeg",
+  "/opt/local/bin/ffmpeg",
+  "ffmpeg" // fallback to system PATH
+];
+
+const FFPROBE_PATHS = [
+  "/opt/homebrew/bin/ffprobe",
+  "/usr/local/bin/ffprobe",
+  "/usr/bin/ffprobe",
+  "/opt/local/bin/ffprobe",
+  "ffprobe" // fallback to system PATH
+];
+
+/**
+ * Find the correct path for FFmpeg
+ */
+function findFFmpegPath(): string {
+  for (const path of FFMPEG_PATHS) {
+    if (path === "ffmpeg" || existsSync(path)) {
+      console.log(`Found FFmpeg at: ${path}`);
+      return path;
+    }
+  }
+  console.log("FFmpeg not found in common paths, using system PATH");
+  return "ffmpeg"; // fallback
+}
+
+/**
+ * Find the correct path for FFprobe
+ */
+function findFFprobePath(): string {
+  for (const path of FFPROBE_PATHS) {
+    if (path === "ffprobe" || existsSync(path)) {
+      console.log(`Found FFprobe at: ${path}`);
+      return path;
+    }
+  }
+  console.log("FFprobe not found in common paths, using system PATH");
+  return "ffprobe"; // fallback
+}
+
+/**
+ * Get debug information about FFmpeg installation
+ */
+export function getFFmpegDebugInfo(): { ffmpegPath: string; ffprobePath: string; availablePaths: string[] } {
+  const availablePaths = [...FFMPEG_PATHS, ...FFPROBE_PATHS].filter(path => 
+    path !== "ffmpeg" && path !== "ffprobe" && existsSync(path)
+  );
+  
+  return {
+    ffmpegPath: findFFmpegPath(),
+    ffprobePath: findFFprobePath(),
+    availablePaths
+  };
+}
 
 /**
  * Execute command with spawn for better process handling
@@ -43,6 +104,7 @@ function execCommand(command: string, args: string[]): Promise<string> {
  */
 export async function getVideoMetadata(videoPath: string): Promise<VideoMetadata | null> {
   try {
+    const ffprobePath = findFFprobePath();
     const ffprobeArgs = [
       "-v", "quiet",
       "-print_format", "json",
@@ -52,7 +114,7 @@ export async function getVideoMetadata(videoPath: string): Promise<VideoMetadata
       videoPath
     ];
 
-    const ffprobeOutput = await execCommand("ffprobe", ffprobeArgs);
+    const ffprobeOutput = await execCommand(ffprobePath, ffprobeArgs);
     
     if (!ffprobeOutput) {
       return null;
@@ -108,14 +170,15 @@ export async function splitVideo(
     const secondPartPath = `${baseName}_part2${extension}`;
 
     // Split into two parts using spawn
+    const ffmpegPath = findFFmpegPath();
     const firstPartArgs = ["-i", inputPath, "-t", splitTimeStr, "-c", "copy", "-y", firstPartPath];
     const secondPartArgs = ["-i", inputPath, "-ss", splitTimeStr, "-c", "copy", "-y", secondPartPath];
 
     // Execute first part
-    await execCommand("ffmpeg", firstPartArgs);
+    await execCommand(ffmpegPath, firstPartArgs);
     
     // Execute second part
-    await execCommand("ffmpeg", secondPartArgs);
+    await execCommand(ffmpegPath, secondPartArgs);
 
     return { 
       success: true, 
@@ -168,6 +231,7 @@ export async function trimVideo(
     const concatFilter = `${concatInputs.join("")}concat=n=${segments.length}:v=1:a=1[outv][outa]`;
     const fullFilter = [...filterParts, concatFilter].join(";");
 
+    const ffmpegPath = findFFmpegPath();
     const ffmpegArgs = [
       "-i", inputPath,
       "-filter_complex", fullFilter,
@@ -178,7 +242,7 @@ export async function trimVideo(
       "-y", outputPath
     ];
 
-    await execCommand("ffmpeg", ffmpegArgs);
+    await execCommand(ffmpegPath, ffmpegArgs);
 
     return { success: true, outputPath };
   } catch (error) {
@@ -235,7 +299,8 @@ export function parseFFmpegProgress(progressLine: string, totalDuration: number)
  */
 export async function checkFFmpegAvailable(): Promise<boolean> {
   try {
-    await execCommand("ffmpeg", ["-version"]);
+    const ffmpegPath = findFFmpegPath();
+    await execCommand(ffmpegPath, ["-version"]);
     return true;
   } catch (error) {
     return false;
@@ -248,7 +313,8 @@ export async function checkFFmpegAvailable(): Promise<boolean> {
  */
 export async function checkFFprobeAvailable(): Promise<boolean> {
   try {
-    await execCommand("ffprobe", ["-version"]);
+    const ffprobePath = findFFprobePath();
+    await execCommand(ffprobePath, ["-version"]);
     return true;
   } catch (error) {
     return false;
@@ -261,7 +327,8 @@ export async function checkFFprobeAvailable(): Promise<boolean> {
  */
 export async function getFFmpegVersion(): Promise<string | null> {
   try {
-    const stdout = await execCommand("ffmpeg", ["-version"]);
+    const ffmpegPath = findFFmpegPath();
+    const stdout = await execCommand(ffmpegPath, ["-version"]);
     const versionMatch = stdout.match(/ffmpeg version (\S+)/);
     return versionMatch ? versionMatch[1] : null;
   } catch (error) {
