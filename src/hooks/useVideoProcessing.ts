@@ -1,5 +1,4 @@
-import { useExec } from "@raycast/utils";
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { VideoMetadata, VideoProcessingProgress, SplitVideoOptions, TrimVideoOptions } from "../types";
 import { formatSecondsToTime } from "../utils/time-utils";
 
@@ -10,44 +9,32 @@ import { formatSecondsToTime } from "../utils/time-utils";
  */
 export function useVideoMetadata(videoPath: string | null) {
   const [metadata, setMetadata] = useState<VideoMetadata | null>(null);
-  
-  const { data, isLoading, error } = useExec(
-    "ffprobe",
-    [
-      "-v", "quiet",
-      "-print_format", "json",
-      "-show_format",
-      "-show_streams",
-      "-select_streams", "v:0",
-      videoPath || ""
-    ],
-    {
-      execute: !!videoPath,
-      onData: (data) => {
-        if (data) {
-          try {
-            const parsed = JSON.parse(data);
-            const format = parsed.format;
-            const stream = parsed.streams?.[0];
-            
-            if (format && stream) {
-              setMetadata({
-                duration: parseFloat(format.duration) || 0,
-                format: format.format_name || "unknown",
-                size: parseInt(format.size) || 0,
-                width: parseInt(stream.width) || undefined,
-                height: parseInt(stream.height) || undefined,
-                codec: stream.codec_name || undefined,
-                bitrate: parseInt(format.bit_rate) || undefined,
-              });
-            }
-          } catch (e) {
-            console.error("Error parsing video metadata:", e);
-          }
-        }
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!videoPath) {
+      setMetadata(null);
+      return;
+    }
+
+    setIsLoading(true);
+    setError(null);
+
+    async function fetchMetadata() {
+      try {
+        const { getVideoMetadata } = await import("../utils/ffmpeg");
+        const result = await getVideoMetadata(videoPath);
+        setMetadata(result);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to get metadata");
+      } finally {
+        setIsLoading(false);
       }
     }
-  );
+
+    fetchMetadata();
+  }, [videoPath]);
 
   return {
     metadata,
@@ -135,21 +122,42 @@ export function useVideoTrim() {
  * @returns Availability status
  */
 export function useFFmpegCheck() {
-  const { data: ffmpegVersion, isLoading: ffmpegLoading } = useExec("ffmpeg", ["-version"], {
-    execute: true,
-    onData: (data) => data
-  });
+  const [ffmpegAvailable, setFFmpegAvailable] = useState(false);
+  const [ffprobeAvailable, setFFprobeAvailable] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [ffmpegVersion, setFFmpegVersion] = useState<string | null>(null);
+  const [ffprobeVersion, setFFprobeVersion] = useState<string | null>(null);
 
-  const { data: ffprobeVersion, isLoading: ffprobeLoading } = useExec("ffprobe", ["-version"], {
-    execute: true,
-    onData: (data) => data
-  });
+  useEffect(() => {
+    async function checkAvailability() {
+      try {
+        const { checkFFmpegAvailable, checkFFprobeAvailable, getFFmpegVersion } = await import("../utils/ffmpeg");
+        
+        const [ffmpegOk, ffprobeOk, version] = await Promise.all([
+          checkFFmpegAvailable(),
+          checkFFprobeAvailable(),
+          getFFmpegVersion()
+        ]);
+
+        setFFmpegAvailable(ffmpegOk);
+        setFFprobeAvailable(ffprobeOk);
+        setFFmpegVersion(version);
+        setFFprobeVersion(version); // Usually same version
+      } catch (error) {
+        console.error("Error checking FFmpeg availability:", error);
+      } finally {
+        setIsLoading(false);
+      }
+    }
+
+    checkAvailability();
+  }, []);
 
   return {
-    ffmpegAvailable: !!ffmpegVersion,
-    ffprobeAvailable: !!ffprobeVersion,
-    isLoading: ffmpegLoading || ffprobeLoading,
-    ffmpegVersion: ffmpegVersion?.match(/ffmpeg version (\S+)/)?.[1] || null,
-    ffprobeVersion: ffprobeVersion?.match(/ffprobe version (\S+)/)?.[1] || null
+    ffmpegAvailable,
+    ffprobeAvailable,
+    isLoading,
+    ffmpegVersion,
+    ffprobeVersion
   };
 }

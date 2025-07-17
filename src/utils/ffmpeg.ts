@@ -1,9 +1,40 @@
-import { exec } from "child_process";
-import { promisify } from "util";
+import { spawn } from "child_process";
 import { VideoMetadata, VideoProcessingProgress, SplitVideoOptions, TrimVideoOptions } from "../types";
 import { formatSecondsToTime } from "./time-utils";
 
-const execAsync = promisify(exec);
+/**
+ * Execute command with spawn for better process handling
+ * @param command - Command to execute
+ * @param args - Command arguments
+ * @returns Promise with stdout
+ */
+function execCommand(command: string, args: string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const process = spawn(command, args);
+    let stdout = "";
+    let stderr = "";
+
+    process.stdout.on("data", (data) => {
+      stdout += data.toString();
+    });
+
+    process.stderr.on("data", (data) => {
+      stderr += data.toString();
+    });
+
+    process.on("close", (code) => {
+      if (code === 0) {
+        resolve(stdout);
+      } else {
+        reject(new Error(`Command failed with code ${code}: ${stderr}`));
+      }
+    });
+
+    process.on("error", (error) => {
+      reject(error);
+    });
+  });
+}
 
 /**
  * Get video metadata using ffprobe
@@ -18,10 +49,10 @@ export async function getVideoMetadata(videoPath: string): Promise<VideoMetadata
       "-show_format",
       "-show_streams",
       "-select_streams", "v:0",
-      `"${videoPath}"`
+      videoPath
     ];
 
-    const { stdout: ffprobeOutput } = await execAsync(`ffprobe ${ffprobeArgs.join(" ")}`);
+    const ffprobeOutput = await execCommand("ffprobe", ffprobeArgs);
     
     if (!ffprobeOutput) {
       return null;
@@ -76,15 +107,15 @@ export async function splitVideo(
     const firstPartPath = `${baseName}_part1${extension}`;
     const secondPartPath = `${baseName}_part2${extension}`;
 
-    // Split into two parts
-    const firstPartCmd = `ffmpeg -i "${inputPath}" -t ${splitTimeStr} -c copy -y "${firstPartPath}"`;
-    const secondPartCmd = `ffmpeg -i "${inputPath}" -ss ${splitTimeStr} -c copy -y "${secondPartPath}"`;
+    // Split into two parts using spawn
+    const firstPartArgs = ["-i", inputPath, "-t", splitTimeStr, "-c", "copy", "-y", firstPartPath];
+    const secondPartArgs = ["-i", inputPath, "-ss", splitTimeStr, "-c", "copy", "-y", secondPartPath];
 
     // Execute first part
-    await execAsync(firstPartCmd);
+    await execCommand("ffmpeg", firstPartArgs);
     
     // Execute second part
-    await execAsync(secondPartCmd);
+    await execCommand("ffmpeg", secondPartArgs);
 
     return { 
       success: true, 
@@ -137,9 +168,17 @@ export async function trimVideo(
     const concatFilter = `${concatInputs.join("")}concat=n=${segments.length}:v=1:a=1[outv][outa]`;
     const fullFilter = [...filterParts, concatFilter].join(";");
 
-    const ffmpegCmd = `ffmpeg -i "${inputPath}" -filter_complex "${fullFilter}" -map "[outv]" -map "[outa]" -c:v libx264 -c:a aac -y "${outputPath}"`;
+    const ffmpegArgs = [
+      "-i", inputPath,
+      "-filter_complex", fullFilter,
+      "-map", "[outv]",
+      "-map", "[outa]",
+      "-c:v", "libx264",
+      "-c:a", "aac",
+      "-y", outputPath
+    ];
 
-    await execAsync(ffmpegCmd);
+    await execCommand("ffmpeg", ffmpegArgs);
 
     return { success: true, outputPath };
   } catch (error) {
@@ -196,7 +235,7 @@ export function parseFFmpegProgress(progressLine: string, totalDuration: number)
  */
 export async function checkFFmpegAvailable(): Promise<boolean> {
   try {
-    await execAsync("ffmpeg -version");
+    await execCommand("ffmpeg", ["-version"]);
     return true;
   } catch (error) {
     return false;
@@ -209,7 +248,7 @@ export async function checkFFmpegAvailable(): Promise<boolean> {
  */
 export async function checkFFprobeAvailable(): Promise<boolean> {
   try {
-    await execAsync("ffprobe -version");
+    await execCommand("ffprobe", ["-version"]);
     return true;
   } catch (error) {
     return false;
@@ -222,7 +261,7 @@ export async function checkFFprobeAvailable(): Promise<boolean> {
  */
 export async function getFFmpegVersion(): Promise<string | null> {
   try {
-    const { stdout } = await execAsync("ffmpeg -version");
+    const stdout = await execCommand("ffmpeg", ["-version"]);
     const versionMatch = stdout.match(/ffmpeg version (\S+)/);
     return versionMatch ? versionMatch[1] : null;
   } catch (error) {
