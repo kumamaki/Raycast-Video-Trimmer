@@ -16,7 +16,7 @@ import { useState, useEffect } from "react";
 import { useVideoMetadata, useFFmpegCheck } from "../hooks/useVideoProcessing";
 import { trimVideo } from "../utils/ffmpeg";
 import { validateTrimVideoForm } from "../utils/validation";
-import { generateTrimOutputPath, formatFileSize } from "../utils/file-utils";
+import { generateTrimOutputPath, formatFileSize, getDefaultOutputDirectory } from "../utils/file-utils";
 import { parseTimeToSeconds, formatSecondsToTime, getTimeFormatExamples, calculateDuration } from "../utils/time-utils";
 import { TimeSegment, TrimVideoOptions, TrimSegment } from "../types";
 
@@ -333,7 +333,7 @@ export default function TrimVideo() {
         id="outputDirectory"
         title="Output Directory"
         placeholder="Enter output directory path"
-        defaultValue="~/Desktop"
+        defaultValue={getDefaultOutputDirectory()}
         {...itemProps.outputDirectory}
       />
 

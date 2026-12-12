@@ -16,7 +16,7 @@ import { useState, useEffect } from "react";
 import { useVideoMetadata, useFFmpegCheck } from "../hooks/useVideoProcessing";
 import { splitVideo } from "../utils/ffmpeg";
 import { validateSplitVideoForm } from "../utils/validation";
-import { generateSplitOutputPaths, formatFileSize } from "../utils/file-utils";
+import { generateSplitOutputPaths, formatFileSize, getDefaultOutputDirectory } from "../utils/file-utils";
 import { parseTimeToSeconds, formatSecondsToTime, getTimeFormatExamples } from "../utils/time-utils";
 import { FormValues, SplitVideoOptions } from "../types";
 
@@ -254,7 +254,7 @@ export default function SplitVideo() {
         id="outputDirectory"
         title="Output Directory"
         placeholder="Enter output directory path"
-        defaultValue="~/Desktop"
+        defaultValue={getDefaultOutputDirectory()}
         {...itemProps.outputDirectory}
       />
 
